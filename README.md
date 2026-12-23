@@ -42,7 +42,7 @@ Correctness anchors, also test-pinned: fibonacci leaves
 `0, 1, 1, …, 6765` in memory with `a0 = 6765`; memcpy's destination matches
 the source word-for-word with checksum `a1 = 1360`; bubble sort turns
 `[42, 7, 19, 73, 3, 58, 26, 91, 14, 65, 30, 8]` into
-`[3, 7, 8, 14, 19, 26, 30, 42, 58, 65, 73, 91]`. **54 tests, all passing.**
+`[3, 7, 8, 14, 19, 26, 30, 42, 58, 65, 73, 91]`. **61 tests, all passing.**
 
 ## Features / ISA coverage
 
@@ -101,6 +101,7 @@ src/riscv_cpu/
 ├── assembler.py     # two-pass assembler -> words + data blob + symbols
 ├── disassembler.py  # word -> canonical assembly text
 ├── pipeline.py      # 5-stage timing model over the dynamic trace
+├── profiler.py      # dynamic trace profile: mix, hot PCs, branches, registers
 ├── programs.py      # fibonacci / memcpy / bubble_sort sources
 └── cli.py           # riscv-emu command line
 ```
@@ -115,7 +116,7 @@ encode/decode so bit layouts exist in exactly one place.
 
 ```bash
 pip install -e ".[dev]"     # stdlib-only runtime; pytest for tests
-pytest                      # 54 tests
+pytest                      # 61 tests
 python examples/demo.py     # measured table above
 riscv-emu examples/bubble_sort.s --pipeline
 riscv-emu examples/fibonacci.s --disassemble --registers
@@ -174,6 +175,34 @@ loads 132, stores 64, branches taken 55/154, jumps 66, traps 1
 pipeline timing model (simulation):
   forwarding: 675 instr, 987 cycles, CPI 1.462, data stalls 66, control flushes 121 (242 bubbles)
   no forwarding: 675 instr, 1386 cycles, CPI 2.053, data stalls 465, control flushes 121 (242 bubbles)
+```
+
+## Dynamic trace profiler
+
+`profile_trace(cpu.trace)` answers "which instructions, and how
+often?" over the same retired-instruction trace the pipeline model
+replays: instruction mix by category/mnemonic, hot PCs with their
+share of execution, branch taken rate (inferred from the next trace
+PC, as the pipeline model infers flushes), load/store fraction,
+most-written/read registers (`x0` excluded), and code footprint vs.
+dynamic count. Illegal encodings are counted, not raised on, so a
+trace captured up to a trap still profiles; an empty trace yields a
+zeroed report.
+
+```python
+from riscv_cpu import CPU, assemble, profile_trace
+from riscv_cpu.programs import BUBBLE_SORT
+
+cpu = CPU()
+cpu.load_assembly(assemble(BUBBLE_SORT))
+cpu.run()
+print(profile_trace(cpu.trace, top=5).to_text())
+# profile: 675 instructions, 22 unique PCs (88 B footprint)
+#   mix: alu 258 (38.2%), load 132 (19.6%), store 64 (9.5%), branch 154 (22.8%), jump 66 (9.8%), system 1 (0.1%)
+#   branches 154 (55 taken, 35.7%), jumps 66, loads 132, stores 64
+#   hot PCs:
+#     0x0000001c bge           77  (11.4%)
+#     ...
 ```
 
 ## Limitations
